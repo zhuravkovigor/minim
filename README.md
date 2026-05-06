@@ -198,7 +198,8 @@ const Counter = component(() => {
   };
 });
 
-// key is required — it identifies the instance across redraws
+// key is only needed when rendering multiple instances of the same component.
+// A single-use component works fine without it.
 Counter({ label: 'Score', key: 'score' })
 Counter({ label: 'Lives', key: 'lives' })
 ```
@@ -210,7 +211,7 @@ const Timer = component(() => {
   let seconds = 0;
 
   return {
-    view: ({ key: _key }: { key: string }) => ({ p: `Elapsed: ${seconds}s` }),
+    view: () => ({ p: `Elapsed: ${seconds}s` }),
     onMount: () => {
       const id = setInterval(() => { seconds++; redraw(); }, 1000);
       return () => clearInterval(id); // called when component.destroy(key)
@@ -225,6 +226,78 @@ To release an instance manually:
 import { component } from 'minim';
 component.destroy('score');
 ```
+
+### Props + local state
+
+Props come in through `view()` on every redraw — they are always fresh. Local state lives in the closure — it persists between redraws. Both are available at the same time.
+
+Use `init` to run logic once with the initial props, and `watch` to react when props change on subsequent renders:
+
+```ts
+const SearchBox = component(() => {
+  let results: string[] = [];
+
+  return {
+    // called once — good for fetching initial data based on props
+    init: ({ endpoint }: SearchProps) => {
+      fetch(`${endpoint}/default`).then(r => r.json()).then(data => {
+        results = data;
+        redraw();
+      });
+    },
+
+    // called on every re-render when props arrive fresh — good for reacting to changes
+    watch: ({ endpoint }: SearchProps, prev: SearchProps) => {
+      if (endpoint !== prev.endpoint) {
+        results = []; // reset local state when endpoint changes
+        redraw();
+      }
+    },
+
+    view: ({ endpoint }: SearchProps) => ({
+      ul: results.map(r => ({ li: r })),
+    }),
+  };
+});
+```
+
+```ts
+interface SearchProps {
+  endpoint: string; // passed from the parent, can change
+  key: string;
+}
+
+const SearchBox = component(() => {
+  let query  = '';
+  let results: string[] = [];
+  let loading = false;
+
+  return {
+    view: ({ endpoint }: SearchProps) => ({
+      div: { children: [
+        { input: {
+          placeholder: 'Search…',
+          'bind:value': bind(state, 'query'),
+          onkeydown: async (e: KeyboardEvent) => {
+            if (e.key !== 'Enter') return;
+            loading = true;
+            results = await fetch(`${endpoint}?q=${query}`).then(r => r.json());
+            loading = false;
+          },
+        }},
+        loading
+          ? { p: 'Loading…' }
+          : { ul: { children: results.map(r => ({ li: r })) } },
+      ]},
+    }),
+  };
+});
+
+// parent can swap endpoint without resetting the component instance
+SearchBox({ endpoint: '/api/users', key: 'search' })
+```
+
+`endpoint` is read from props each render — the parent can change it freely. `query`, `results`, and `loading` are private to the instance and survive re-renders.
 
 ### Children as props
 

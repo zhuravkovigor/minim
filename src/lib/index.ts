@@ -16,9 +16,12 @@ export function createApp(opts: AppOptions): void {
 interface ComponentInstance<P> {
   view: (props: Omit<P, 'key'>) => Spec;
   onMount?: () => void | (() => void);
+  init?: (props: Omit<P, 'key'>) => void;
+  watch?: (props: Omit<P, 'key'>, prev: Omit<P, 'key'>) => void;
 }
 
 const _instances = new Map<any, ComponentInstance<any>>();
+const _prevProps  = new Map<any, any>();
 
 /**
  * Creates a stateful component. The factory runs once per unique `key`,
@@ -44,6 +47,7 @@ export function component<P extends { key?: any }>(
 ): (props?: P) => Spec {
   return (props: P = {} as P): Spec => {
     const key = props.key ?? factory;
+    const { key: _key, ...rest } = props as any;
     if (!_instances.has(key)) {
       const inst = factory();
       _instances.set(key, inst);
@@ -53,8 +57,14 @@ export function component<P extends { key?: any }>(
           (inst as any)._cleanup = cleanup;
         }
       }
+      if (inst.init) inst.init(rest);
+      _prevProps.set(key, rest);
+    } else {
+      const prev = _prevProps.get(key);
+      const inst = _instances.get(key)!;
+      if (inst.watch) inst.watch(rest, prev);
+      _prevProps.set(key, rest);
     }
-    const { key: _key, ...rest } = props as any;
     return _instances.get(key)!.view(rest);
   };
 }
@@ -64,6 +74,7 @@ component.destroy = (key: any) => {
   const inst = _instances.get(key) as any;
   if (inst?._cleanup) inst._cleanup();
   _instances.delete(key);
+  _prevProps.delete(key);
 };
 
 // ---- mountSpec --------------------------------------------------------------
